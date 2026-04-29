@@ -79,12 +79,12 @@ func (c *SSEClient) Start(ctx context.Context) {
 
 type genesisResponse struct {
 	Data struct {
-		GenesisTime string `json:"genesis_time"`
+		GenesisTime json.RawMessage `json:"genesis_time"`
 	} `json:"data"`
 }
 
 func (c *SSEClient) fetchGenesis(ctx context.Context) (*types.GenesisData, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.beaconURL+"/eth/v1/config/genesis", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.beaconURL+"/eth/v1/beacon/genesis", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -100,15 +100,31 @@ func (c *SSEClient) fetchGenesis(ctx context.Context) (*types.GenesisData, error
 		return nil, err
 	}
 
-	gt, err := strconv.ParseInt(r.Data.GenesisTime, 10, 64)
+	gt, err := parseUint64Field(r.Data.GenesisTime)
 	if err != nil {
 		return nil, fmt.Errorf("invalid genesis_time: %w", err)
 	}
 
 	return &types.GenesisData{
-		GenesisTime:    gt,
+		GenesisTime:    int64(gt),
 		SecondsPerSlot: 12,
 	}, nil
+}
+
+// parseUint64Field handles both JSON string ("1234") and JSON number (1234).
+func parseUint64Field(raw json.RawMessage) (uint64, error) {
+	if len(raw) == 0 {
+		return 0, fmt.Errorf("missing value")
+	}
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return 0, err
+		}
+		return strconv.ParseUint(s, 10, 64)
+	}
+	var n uint64
+	return n, json.Unmarshal(raw, &n)
 }
 
 func (c *SSEClient) stream(ctx context.Context) error {
